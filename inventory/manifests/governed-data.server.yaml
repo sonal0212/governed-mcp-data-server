@@ -1,0 +1,16 @@
+# This repository's MCP server. Tool names must match server.py (a test checks it).
+kind: mcp_server
+name: governed-data
+owner: data-governance@example.com
+description: Governed, read-only access to catalog datasets.
+policy_enforced: true   # RBAC, masking and row filters are applied server-side
+tools:
+  - {name: list_datasets, read_only: true}
+  - {name: describe_dataset, read_only: true}
+  - {name: query_dataset, read_only: true, reads: [companies, fundamentals, market_prices, esg_scores, valuation_snapshot]}
+  - {name: get_lineage, read_only: true}
+  - {name: check_quality, read_only: true, reads: [companies, fundamentals, market_prices, esg_scores, valuation_snapshot]}
+  - {name: list_ai_assets, read_only: true}
+  - {name: get_asset, read_only: true}
+  - {name: impact_analysis, read_only: true}
+  - {name: model_lineage, read_only: true}

@@ -1,0 +1,5 @@
+kind: agent
+name: credit-monitor
+owner: quant-platform@example.com
+description: Nightly batch agent that flags credit deterioration.
+models: [credit-signal-xgb]

@@ -23,17 +23,20 @@ from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
+from governed_mcp.graph import Neo4jGraph
 from governed_mcp.guardrails import GuardrailViolation
 from governed_mcp.policy import AccessDenied, Principal, authenticate
-from governed_mcp.service import GovernedDataService, QueryError
+from governed_mcp.service import GovernedDataService, InventoryError, QueryError
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
 INSTRUCTIONS = """\
-Governed access to synthetic financial datasets (company reference data, fundamentals,
-market prices, ESG scores, valuations). Start with list_datasets and describe_dataset,
-then use query_dataset with read-only DuckDB SQL that references dataset names directly.
-Sensitive columns may be masked and rows filtered according to your role; every call is audited.
+Governed access to synthetic financial datasets, and an inventory of the AI assets
+(agents, models, MCP servers and tools) that depend on them.
+Data: list_datasets, describe_dataset, then query_dataset with read-only DuckDB SQL that
+references dataset names directly. Sensitive columns may be masked and rows filtered by role.
+AI assets: list_ai_assets, get_asset, impact_analysis (what depends on a dataset) and
+model_lineage (what a model was trained on). Every call is audited.
 """
 
 
@@ -45,6 +48,8 @@ def _call[T](fn: Callable[[], T]) -> T:
         raise ToolError(f"Denied: {exc}") from exc
     except QueryError as exc:
         raise ToolError(f"Query failed: {exc}") from exc
+    except InventoryError as exc:
+        raise ToolError(f"Inventory: {exc}") from exc
 
 
 def build_server(service: GovernedDataService, principal: Principal) -> MCPServer:
@@ -81,6 +86,33 @@ def build_server(service: GovernedDataService, principal: Principal) -> MCPServe
         """Run data quality checks: freshness vs SLA, null rates vs thresholds, schema drift vs catalog."""
         return _call(lambda: service.check_quality(principal, dataset))
 
+    @mcp.tool(annotations=READ_ONLY)
+    def list_ai_assets(
+        kind: Literal["agent", "model", "mcp_server", "mcp_tool", "dataset", "source"] | None = None,
+        risk_tier: Literal["low", "medium", "high"] | None = None,
+        include_removed: bool = False,
+    ) -> dict[str, Any]:
+        """List inventoried AI assets with owner, risk tier, reasons and last-seen time.
+        Also reports what changed in the last scan and any unresolved references."""
+        return _call(lambda: service.list_ai_assets(principal, kind, risk_tier, include_removed))
+
+    @mcp.tool(annotations=READ_ONLY)
+    def get_asset(asset_id: str) -> dict[str, Any]:
+        """Full inventory record for one asset, e.g. 'model:esg-risk-classifier' or 'agent:research-assistant'."""
+        return _call(lambda: service.get_asset(principal, asset_id))
+
+    @mcp.tool(annotations=READ_ONLY)
+    def impact_analysis(dataset: str, include_quality: bool = True) -> dict[str, Any]:
+        """Which datasets, models, tools, MCP servers and agents depend on a dataset (transitively),
+        who owns them, and the dataset's current quality status. Use before or after a data incident."""
+        return _call(lambda: service.impact_analysis(principal, dataset, include_quality))
+
+    @mcp.tool(annotations=READ_ONLY)
+    def model_lineage(model: str) -> dict[str, Any]:
+        """Upstream lineage of a model: base models, training datasets, root sources,
+        and training data flagged as PII, confidential or of unknown provenance."""
+        return _call(lambda: service.model_lineage(principal, model))
+
     @mcp.resource("catalog://datasets", mime_type="application/json")
     def catalog() -> str:
         """The data catalog, filtered to what your role can see."""
@@ -105,6 +137,8 @@ def service_from_env() -> GovernedDataService:
         policies=os.environ.get("GOVERNED_MCP_POLICIES", home / "config" / "policies.yaml"),
         database=os.environ.get("GOVERNED_MCP_DB", home / "data" / "warehouse.duckdb"),
         audit_log=os.environ.get("GOVERNED_MCP_AUDIT_LOG", home / "logs" / "audit.jsonl"),
+        inventory=os.environ.get("GOVERNED_MCP_INVENTORY", home / "data" / "inventory.json"),
+        graph=Neo4jGraph.from_env() if os.environ.get("GOVERNED_MCP_GRAPH") == "neo4j" else None,
     )
 
 

@@ -1,7 +1,9 @@
 """Governed data service: the transport-independent core behind the MCP tools.
 
 Every public method takes the calling ``Principal``, enforces policy, and is
-audited and measured exactly once via ``_governed``.
+audited and measured exactly once via ``_governed``. Two groups of tools:
+governed dataset access (list/describe/query/lineage/quality) and the AI asset
+inventory + knowledge graph (list_ai_assets/get_asset/impact_analysis/model_lineage).
 """
 
 from __future__ import annotations
@@ -18,7 +20,9 @@ from typing import Any, Literal
 from governed_mcp.audit import AuditLog
 from governed_mcp.catalog import Catalog, Dataset
 from governed_mcp.engine import QueryEngine
+from governed_mcp.graph import KnowledgeGraph, NetworkXGraph, graph_elements, impact_analysis, model_lineage
 from governed_mcp.guardrails import GuardrailViolation, validate_query
+from governed_mcp.inventory import Asset, load_inventory
 from governed_mcp.metrics import Metrics
 from governed_mcp.policy import (
     AccessDenied,
@@ -37,6 +41,42 @@ class QueryError(Exception):
     """The query passed governance but failed in the database (e.g. bad column)."""
 
 
+class InventoryError(Exception):
+    """The inventory has not been built yet, or the requested asset is not in it."""
+
+
+class AIRegistry:
+    """Read side of the AI asset inventory.
+
+    Re-reads the inventory file when a scan replaces it, so the server needs no
+    restart. With the default NetworkX backend the graph is rebuilt from the
+    file; with Neo4j the scanner has already synced the graph and it is queried as is.
+    """
+
+    def __init__(self, inventory_path: str | Path, graph: KnowledgeGraph | None = None) -> None:
+        self.path = Path(inventory_path)
+        self._shared_graph = graph
+        self._graph: KnowledgeGraph = graph or NetworkXGraph()
+        self._doc: dict[str, Any] | None = None
+        self._mtime: int | None = None
+
+    def load(self) -> dict[str, Any]:
+        if not self.path.exists():
+            raise InventoryError(f"no inventory at {self.path}; run `governed-mcp-scan` first")
+        mtime = self.path.stat().st_mtime_ns
+        if mtime != self._mtime:
+            self._doc = load_inventory(self.path)
+            if self._shared_graph is None:
+                self._graph.load(*graph_elements(self._doc["assets"].values()))
+            self._mtime = mtime
+        return self._doc
+
+    @property
+    def graph(self) -> KnowledgeGraph:
+        self.load()
+        return self._graph
+
+
 @dataclass
 class _Event:
     datasets: list[str] = field(default_factory=list)
@@ -52,19 +92,28 @@ class GovernedDataService:
         engine: QueryEngine,
         audit: AuditLog,
         metrics: Metrics | None = None,
+        registry: AIRegistry | None = None,
     ) -> None:
         self.catalog = catalog
         self.policies = policies
         self.engine = engine
         self.audit = audit
         self.metrics = metrics or Metrics()
+        self.registry = registry
 
     @classmethod
     def from_paths(
-        cls, catalog: str | Path, policies: str | Path, database: str | Path, audit_log: str | Path
+        cls,
+        catalog: str | Path,
+        policies: str | Path,
+        database: str | Path,
+        audit_log: str | Path,
+        inventory: str | Path | None = None,
+        graph: KnowledgeGraph | None = None,
     ) -> GovernedDataService:
         cat = Catalog.load(catalog)
-        return cls(cat, PolicyConfig.load(policies), QueryEngine(database, cat), AuditLog(audit_log))
+        registry = AIRegistry(inventory, graph) if inventory else None
+        return cls(cat, PolicyConfig.load(policies), QueryEngine(database, cat), AuditLog(audit_log), registry=registry)
 
     # -- governance plumbing ------------------------------------------------
 
@@ -229,3 +278,84 @@ class GovernedDataService:
                     for n in names
                 },
             }
+
+    # -- AI asset inventory and knowledge graph ------------------------------------
+
+    def _registry(self, principal: Principal) -> AIRegistry:
+        if not principal.role.ai_inventory:
+            raise AccessDenied(f"role '{principal.role_name}' may not read the AI asset inventory")
+        if self.registry is None:
+            raise InventoryError("the AI asset inventory is not configured")
+        return self.registry
+
+    def _mark_access(self, principal: Principal, entry: dict[str, Any]) -> dict[str, Any]:
+        """Dataset entries say whether the caller may read them (as get_lineage does)."""
+        kind, _, name = entry["id"].partition(":")
+        if kind == "dataset":
+            entry["accessible"] = principal.can_read(name)
+        return entry
+
+    def list_ai_assets(
+        self,
+        principal: Principal,
+        kind: str | None = None,
+        risk_tier: str | None = None,
+        include_removed: bool = False,
+    ) -> dict[str, Any]:
+        with self._governed(principal, "list_ai_assets"):
+            doc = self._registry(principal).load()
+            assets: list[Asset] = [
+                a
+                for a in sorted(doc["assets"].values(), key=lambda a: a.id)
+                if (kind is None or a.kind == kind)
+                and (risk_tier is None or a.risk_tier == risk_tier)
+                and (include_removed or a.status == "active")
+            ]
+            fields = {"id", "kind", "owner", "risk_tier", "risk_reasons", "status", "first_seen", "last_seen"}
+            return {
+                "scanned_at": doc["scanned_at"],
+                "changes_in_last_scan": doc["changes"],
+                "warnings": doc["warnings"],
+                "count": len(assets),
+                "assets": [self._mark_access(principal, a.model_dump(include=fields)) for a in assets],
+            }
+
+    def get_asset(self, principal: Principal, asset_id: str) -> dict[str, Any]:
+        with self._governed(principal, "get_asset") as event:
+            asset = self._registry(principal).load()["assets"].get(asset_id)
+            if asset is None:
+                raise InventoryError(f"unknown asset '{asset_id}' (ids look like 'model:esg-risk-classifier')")
+            if asset.kind == "dataset":
+                event.datasets = [asset.name]
+                self._readable(principal, asset.name)
+            return self._mark_access(principal, asset.model_dump())
+
+    def impact_analysis(self, principal: Principal, dataset: str, include_quality: bool = True) -> dict[str, Any]:
+        dataset = dataset.removeprefix("dataset:")
+        with self._governed(principal, "impact_analysis", [dataset]):
+            registry = self._registry(principal)
+            ds = self._readable(principal, dataset)
+            result = impact_analysis(registry.graph, f"dataset:{dataset}")
+            for entry in result["affected"].get("dataset", []):
+                self._mark_access(principal, entry)
+            if include_quality:
+                con = self.engine.raw_connection()
+                try:
+                    checks = run_checks(con, ds)
+                finally:
+                    con.close()
+                result["quality"] = {"status": checks["status"], "failed": checks.get("failed", [])}
+            return result
+
+    def model_lineage(self, principal: Principal, model: str) -> dict[str, Any]:
+        model_id = f"model:{model.removeprefix('model:')}"
+        with self._governed(principal, "model_lineage") as event:
+            graph = self._registry(principal).graph
+            node = graph.node(model_id)
+            if node is None or node.get("kind") != "model":
+                raise InventoryError(f"unknown model '{model_id}'")
+            result = model_lineage(graph, model_id)
+            for entry in result["training_datasets"]:
+                self._mark_access(principal, entry)
+            event.datasets = [d["id"].partition(":")[2] for d in result["training_datasets"]]
+            return result

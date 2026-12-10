@@ -1,0 +1,6 @@
+kind: agent
+name: research-assistant
+owner: equity-research-ai@example.com
+description: Answers analyst questions over governed data and summarises results.
+models: [earnings-summarizer]
+tools: [governed-data/list_datasets, governed-data/describe_dataset, governed-data/query_dataset, governed-data/get_lineage]

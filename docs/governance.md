@@ -77,6 +77,8 @@ Row filters are written by policy authors, not callers, so they are trusted SQL.
 | esg_researcher | ✓ | – | – | ✓ | – | masked | clear |
 | data_steward | ✓ | ✓ | ✓ | ✓ | ✓ | clear | clear |
 
+`analyst` and `data_steward` also have `ai_inventory: true` (access to the AI asset tools).
+
 ## Authentication
 
 API keys are never stored. `policies.yaml` holds `sha256(key)`, and comparison uses `hmac.compare_digest`. To add a caller:
@@ -141,7 +143,18 @@ Each dataset declares `upstreams`, which are other datasets or external `sources
 - `get_lineage`: the full transitive graph in either direction, with each dataset node marked `accessible` for the caller. The agent learns a dependency exists without gaining access to it.
 - `query_dataset`: every result carries the upstreams of the datasets it read and the catalog version, so an answer can be traced to its sources.
 
-Downstream traversal also works as **impact analysis**: `get_lineage("companies", "downstream")` lists everything affected by a reference-data incident.
+Downstream traversal lists every *dataset* affected by a reference-data incident: `get_lineage("companies", "downstream")`. For the full picture, including models, tools and agents, use `impact_analysis` (see [ai-inventory.md](ai-inventory.md)).
+
+## AI asset inventory controls
+
+| Control | Where |
+|---|---|
+| `ai_inventory: true` required on the role for `list_ai_assets`, `get_asset`, `impact_analysis`, `model_lineage` | `policies.yaml`, `service._registry` |
+| `impact_analysis` and `get_asset` on a dataset require read access to that dataset (same "does not exist or may not read" message) | `service._readable` |
+| Dataset entries in inventory and graph results carry `accessible` for the caller | `service._mark_access` |
+| Secrets in MCP client configs are never stored: only the launch command (first two args) and env var *names* | `inventory.discover_mcp_configs` |
+| Every inventory tool call is audited; `model_lineage` records the training datasets it revealed | `service._governed` |
+| Risk tiers and reasons are computed at scan time from reachability (see [ai-inventory.md](ai-inventory.md)) | `risk.py` |
 
 ## Data quality
 
@@ -167,3 +180,7 @@ Agents can call this before relying on a dataset. The seeded `esg_scores` fails 
 | Data lineage and provenance (e.g. BCBS 239 principles) | Catalog lineage, lineage on every query result |
 | Data quality monitoring | Freshness, completeness and schema conformance checks |
 | Operational monitoring | Prometheus metrics by tool and decision, latency histogram |
+| Inventory of AI systems (e.g. EU AI Act, NIST AI RMF "Map") | `governed-mcp-scan`: agents, models, MCP servers/tools with owners and last-seen times |
+| Shadow AI detection | MCP servers found in client configs without a manifest are flagged `registered: false` |
+| Training-data provenance | `model_lineage`: training datasets, root sources, PII/confidential/uncatalogued data flagged |
+| Change impact assessment | `impact_analysis`: dependent datasets, models, tools, agents and owners to notify |

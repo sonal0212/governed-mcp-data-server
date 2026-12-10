@@ -1,0 +1,9 @@
+kind: model
+name: esg-risk-classifier
+owner: esg-research@example.com
+description: Classifies issuers into ESG risk bands.
+provider: in-house
+hosting: internal
+artifact_uri: s3://example-model-registry/esg-risk-classifier/3/
+trained_on: [esg_scores, companies]
+derived_from: [news-embedder]

@@ -22,7 +22,17 @@ def test_tools_and_resources_are_registered(service, principal):
             return tools, resources
 
     tools, resources = run(scenario())
-    assert tools == {"list_datasets", "describe_dataset", "query_dataset", "get_lineage", "check_quality"}
+    assert tools == {
+        "list_datasets",
+        "describe_dataset",
+        "query_dataset",
+        "get_lineage",
+        "check_quality",
+        "list_ai_assets",
+        "get_asset",
+        "impact_analysis",
+        "model_lineage",
+    }
     assert resources == {"catalog://datasets", "metrics://prometheus"}
 
 

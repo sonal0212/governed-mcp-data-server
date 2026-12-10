@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "governed-data": {
+      "command": "python",
+      "args": ["-m", "governed_mcp.server"],
+      "env": {"GOVERNED_MCP_API_KEY": "analyst-demo-key"}
+    },
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/analyst/Documents"]
+    }
+  }
+}

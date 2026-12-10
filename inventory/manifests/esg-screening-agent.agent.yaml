@@ -1,0 +1,6 @@
+kind: agent
+name: esg-screening-agent
+owner: esg-research@example.com
+description: Screens the coverage universe for ESG risk.
+models: [esg-risk-classifier]
+tools: [governed-data/query_dataset]

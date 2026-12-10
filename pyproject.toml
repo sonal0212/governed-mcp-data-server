@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "governed-mcp-data-server"
 version = "0.1.0"
-description = "An MCP server that serves governed datasets to AI agents: RBAC, PII masking, row filters, SQL guardrails, lineage, quality checks and audit."
+description = "An MCP server for governed data access plus an AI asset inventory and knowledge graph (agents, models, MCP tools, datasets) with lineage and impact analysis."
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Sonal Singh" }]
 requires-python = ">=3.12"
-keywords = ["mcp", "model-context-protocol", "data-governance", "duckdb", "lineage", "ai-agents"]
+keywords = ["mcp", "model-context-protocol", "data-governance", "duckdb", "lineage", "knowledge-graph", "neo4j", "ai-inventory"]
 classifiers = [
     "Programming Language :: Python :: 3.12",
     "License :: OSI Approved :: MIT License",
@@ -22,14 +22,17 @@ dependencies = [
     "sqlglot>=25",
     "pydantic>=2.7",
     "pyyaml>=6.0",
+    "networkx>=3.2",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+neo4j = ["neo4j>=5.20"]
 
 [project.scripts]
 governed-mcp = "governed_mcp.server:main"
 governed-mcp-seed = "governed_mcp.seed:main"
+governed-mcp-scan = "governed_mcp.inventory:main"
 
 [project.urls]
 Repository = "https://github.com/sonal0212/governed-mcp-data-server"

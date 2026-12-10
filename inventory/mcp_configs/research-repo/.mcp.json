@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "governed-data": {
+      "type": "http",
+      "url": "http://127.0.0.1:8000/mcp"
+    },
+    "cms-publisher": {
+      "command": "cms-mcp",
+      "env": {"CMS_TOKEN": "example-not-a-real-token"}
+    },
+    "web-fetcher": {
+      "command": "uvx",
+      "args": ["example-web-fetch-mcp"]
+    }
+  }
+}

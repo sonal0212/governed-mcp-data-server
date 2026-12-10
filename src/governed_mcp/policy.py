@@ -37,6 +37,7 @@ class Role(BaseModel):
     description: str = ""
     unmask: list[Classification] = Field(default_factory=list)
     datasets: dict[str, DatasetGrant] | Literal["*"]
+    ai_inventory: bool = False  # may read the AI asset inventory and knowledge graph
 
 
 class ApiKey(BaseModel):

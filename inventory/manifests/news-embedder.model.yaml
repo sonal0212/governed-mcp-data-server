@@ -1,0 +1,6 @@
+kind: model
+name: news-embedder
+owner: ml-platform@example.com
+description: Vendor text-embedding model used as a feature extractor.
+provider: example-embeddings-vendor
+hosting: external

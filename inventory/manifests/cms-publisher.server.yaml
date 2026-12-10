@@ -1,0 +1,8 @@
+kind: mcp_server
+name: cms-publisher
+owner: comms-platform@example.com
+description: Publishes research notes to the client portal.
+policy_enforced: false
+tools:
+  - {name: list_reports, read_only: true}
+  - {name: publish_report, read_only: false}

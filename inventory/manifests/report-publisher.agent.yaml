@@ -1,0 +1,6 @@
+kind: agent
+name: report-publisher
+owner: comms-platform@example.com
+description: Drafts and publishes earnings notes to the client portal.
+models: [earnings-summarizer]
+tools: [cms-publisher/list_reports, cms-publisher/publish_report]

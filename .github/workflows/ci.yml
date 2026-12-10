@@ -25,3 +25,28 @@ jobs:
           ruff format --check .
       - name: Test
         run: pytest
+
+  # The same graph expectations, run against a real Neo4j.
+  neo4j:
+    runs-on: ubuntu-latest
+    services:
+      neo4j:
+        image: neo4j:5-community
+        env:
+          NEO4J_AUTH: neo4j/neo4j-demo-password
+        ports: ["7687:7687"]
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p neo4j-demo-password 'RETURN 1'"
+          --health-interval 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev,neo4j]"
+      - name: Test against Neo4j
+        env:
+          NEO4J_URI: bolt://localhost:7687
+        run: pytest tests/test_neo4j.py tests/test_knowledge_graph.py -rs

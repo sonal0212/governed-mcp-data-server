@@ -12,6 +12,7 @@ guardrails:
 roles:
   analyst:
     description: Equity analyst. Fundamentals and prices; contact PII masked.
+    ai_inventory: true   # may see which agents/models depend on the data
     datasets:
       companies: {}
       fundamentals: {}
@@ -39,6 +40,7 @@ roles:
   data_steward:
     description: Data governance team. Everything, unmasked.
     unmask: [confidential, pii]
+    ai_inventory: true
     datasets: "*"
 
 api_keys:

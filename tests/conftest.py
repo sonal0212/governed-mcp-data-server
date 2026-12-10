@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from governed_mcp.catalog import Catalog
+from governed_mcp.inventory import scan
 from governed_mcp.policy import PolicyConfig, Principal, authenticate
 from governed_mcp.seed import seed
 from governed_mcp.service import GovernedDataService
@@ -13,6 +14,8 @@ from governed_mcp.service import GovernedDataService
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "catalog" / "catalog.yaml"
 POLICIES = ROOT / "config" / "policies.yaml"
+MANIFESTS = ROOT / "inventory" / "manifests"
+MCP_CONFIGS = sorted((ROOT / "inventory" / "mcp_configs").rglob("*.json"))
 
 DEMO_KEYS = {
     "analyst": "analyst-demo-key",
@@ -30,6 +33,14 @@ def warehouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="session")
+def inventory_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The sample manifests and MCP configs scanned once (tests only read it)."""
+    path = tmp_path_factory.mktemp("inventory") / "inventory.json"
+    scan(MANIFESTS, MCP_CONFIGS, CATALOG, path)
+    return path
+
+
+@pytest.fixture(scope="session")
 def catalog() -> Catalog:
     return Catalog.load(CATALOG)
 
@@ -40,8 +51,8 @@ def policies() -> PolicyConfig:
 
 
 @pytest.fixture
-def service(warehouse: Path, tmp_path: Path) -> GovernedDataService:
-    return GovernedDataService.from_paths(CATALOG, POLICIES, warehouse, tmp_path / "audit.jsonl")
+def service(warehouse: Path, inventory_path: Path, tmp_path: Path) -> GovernedDataService:
+    return GovernedDataService.from_paths(CATALOG, POLICIES, warehouse, tmp_path / "audit.jsonl", inventory_path)
 
 
 @pytest.fixture

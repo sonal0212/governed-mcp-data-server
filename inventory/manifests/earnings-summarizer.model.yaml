@@ -1,0 +1,9 @@
+kind: model
+name: earnings-summarizer
+owner: equity-research-ai@example.com
+description: Vendor LLM fine-tuned to summarise quarterly results.
+provider: example-llm-vendor
+hosting: external
+artifact_uri: vendor://fine-tunes/earnings-summarizer-v2
+# analyst_call_transcripts is not in the data catalog: the scan reports it.
+trained_on: [fundamentals, analyst_call_transcripts]
