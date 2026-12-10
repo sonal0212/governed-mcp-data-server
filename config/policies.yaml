@@ -1,0 +1,60 @@
+# Access policy: who can see which datasets, columns and rows.
+#
+# Identities are resolved from an API key. Only SHA-256 hashes of keys are
+# stored here; the plaintext demo keys are documented in the README and are
+# for local use only.
+
+guardrails:
+  max_rows: 500          # hard cap on rows returned per query
+  timeout_seconds: 5     # queries are interrupted after this
+  max_sql_length: 4000
+
+roles:
+  analyst:
+    description: Equity analyst. Fundamentals and prices; contact PII masked.
+    datasets:
+      companies: {}
+      fundamentals: {}
+      market_prices: {}
+      valuation_snapshot: {}
+
+  emea_analyst:
+    description: Regional analyst restricted to EMEA issuers.
+    datasets:
+      companies:
+        row_filter: "region = 'EMEA'"
+        deny_columns: [ir_contact_email, ir_contact_phone]
+      fundamentals:
+        row_filter: "company_id IN (SELECT company_id FROM src.companies WHERE region = 'EMEA')"
+      market_prices:
+        row_filter: "company_id IN (SELECT company_id FROM src.companies WHERE region = 'EMEA')"
+
+  esg_researcher:
+    description: ESG research team. Licensed ESG scores, reference data.
+    unmask: [confidential]
+    datasets:
+      companies: {}
+      esg_scores: {}
+
+  data_steward:
+    description: Data governance team. Everything, unmasked.
+    unmask: [confidential, pii]
+    datasets: "*"
+
+api_keys:
+  # analyst-demo-key
+  - sha256: 5c4e8ccd9b8ad7e491cf19fcd42b0c5a2384b05739578de4856a4828b94b843f
+    principal: alice
+    role: analyst
+  # emea-demo-key
+  - sha256: c07097c8a31787783f60905dc006d43faeeebbd23fc538f5306c393a3cebb5e7
+    principal: emil
+    role: emea_analyst
+  # esg-demo-key
+  - sha256: 0efd211013421cfb43d4adf5c3e0080409b1fe0a0d27ac26334d8c2ae25a4d19
+    principal: esme
+    role: esg_researcher
+  # steward-demo-key
+  - sha256: 8c13a60cab6ec8257be1973a0ffcb4600a1f51f68f3ac70bbe2bfc01aac5c632
+    principal: stewart
+    role: data_steward

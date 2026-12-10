@@ -1,0 +1,97 @@
+# Data catalog: the single source of truth for what the server may expose.
+#
+# classification (column level) drives masking:
+#   public | internal  -> never masked
+#   confidential | pii -> masked unless the caller's role unmasks that class
+# mask (optional) selects the strategy: email | phone | hash | redact
+#   (defaults: pii -> redact, confidential -> hash)
+version: "2026.12.1"
+
+sources:
+  vendor.reference_data:
+    description: Licensed company reference data feed (synthetic stand-in).
+  vendor.filings_feed:
+    description: Parsed quarterly filings from a regulatory filings vendor (synthetic stand-in).
+  exchange.eod_prices:
+    description: End-of-day exchange price file (synthetic stand-in).
+  vendor.esg_research:
+    description: Third-party ESG research scores (synthetic stand-in).
+
+datasets:
+  companies:
+    description: Company reference data, one row per issuer.
+    owner: reference-data@example.com
+    classification: internal
+    upstreams: [vendor.reference_data]
+    freshness: {column: updated_at, sla_hours: 168}
+    columns:
+      company_id: {type: VARCHAR, classification: public, description: Internal issuer key}
+      ticker: {type: VARCHAR, classification: public}
+      name: {type: VARCHAR, classification: public}
+      sector: {type: VARCHAR, classification: public}
+      country: {type: VARCHAR, classification: public}
+      region: {type: VARCHAR, classification: public, description: "AMER, EMEA or APAC"}
+      lei: {type: VARCHAR, classification: confidential, mask: hash, description: Legal Entity Identifier}
+      ir_contact_email: {type: VARCHAR, classification: pii, mask: email}
+      ir_contact_phone: {type: VARCHAR, classification: pii, mask: phone}
+      updated_at: {type: TIMESTAMP, classification: internal}
+
+  fundamentals:
+    description: Quarterly reported fundamentals per company.
+    owner: fundamentals-data@example.com
+    classification: internal
+    upstreams: [vendor.filings_feed, companies]
+    freshness: {column: reported_at, sla_hours: 3000}
+    columns:
+      company_id: {type: VARCHAR, classification: public}
+      fiscal_period: {type: DATE, classification: public, description: Fiscal quarter end date}
+      revenue: {type: DOUBLE, classification: internal, description: USD millions}
+      net_income: {type: DOUBLE, classification: internal, description: USD millions}
+      eps: {type: DOUBLE, classification: internal}
+      total_debt: {type: DOUBLE, classification: internal, description: USD millions, max_null_rate: 0.1}
+      shares_outstanding: {type: DOUBLE, classification: internal, description: Millions}
+      reported_at: {type: TIMESTAMP, classification: internal}
+
+  market_prices:
+    description: Daily end-of-day prices per company.
+    owner: market-data@example.com
+    classification: internal
+    upstreams: [exchange.eod_prices, companies]
+    freshness: {column: trade_date, sla_hours: 96}
+    columns:
+      company_id: {type: VARCHAR, classification: public}
+      trade_date: {type: DATE, classification: public}
+      open: {type: DOUBLE, classification: internal}
+      high: {type: DOUBLE, classification: internal}
+      low: {type: DOUBLE, classification: internal}
+      close: {type: DOUBLE, classification: internal}
+      volume: {type: BIGINT, classification: internal}
+
+  esg_scores:
+    description: Licensed ESG scores. Redistribution restricted to the ESG research team.
+    owner: esg-research@example.com
+    classification: confidential
+    upstreams: [vendor.esg_research, companies]
+    freshness: {column: as_of_date, sla_hours: 720}
+    columns:
+      company_id: {type: VARCHAR, classification: public}
+      as_of_date: {type: DATE, classification: public}
+      environmental: {type: DOUBLE, classification: confidential, max_null_rate: 0.05}
+      social: {type: DOUBLE, classification: confidential, max_null_rate: 0.05}
+      governance: {type: DOUBLE, classification: confidential, max_null_rate: 0.05}
+      esg_score: {type: DOUBLE, classification: confidential}
+      analyst_email: {type: VARCHAR, classification: pii, mask: email}
+
+  valuation_snapshot:
+    description: Derived latest-quarter valuation multiples (market cap, P/E, leverage).
+    owner: quant-platform@example.com
+    classification: internal
+    upstreams: [fundamentals, market_prices]
+    freshness: {column: as_of_date, sla_hours: 96}
+    columns:
+      company_id: {type: VARCHAR, classification: public}
+      as_of_date: {type: DATE, classification: public}
+      close: {type: DOUBLE, classification: internal}
+      market_cap: {type: DOUBLE, classification: internal, description: USD millions}
+      pe_ratio: {type: DOUBLE, classification: internal, max_null_rate: 0.5, description: NULL when trailing earnings <= 0}
+      debt_to_revenue: {type: DOUBLE, classification: internal}

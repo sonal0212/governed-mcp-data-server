@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "governed-mcp-data-server"
+version = "0.1.0"
+description = "An MCP server that serves governed datasets to AI agents: RBAC, PII masking, row filters, SQL guardrails, lineage, quality checks and audit."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Sonal Singh" }]
+requires-python = ">=3.12"
+keywords = ["mcp", "model-context-protocol", "data-governance", "duckdb", "lineage", "ai-agents"]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Database",
+]
+dependencies = [
+    "mcp>=2.0,<3",
+    "duckdb>=1.1",
+    "sqlglot>=25",
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+governed-mcp = "governed_mcp.server:main"
+governed-mcp-seed = "governed_mcp.seed:main"
+
+[project.urls]
+Repository = "https://github.com/sonal0212/governed-mcp-data-server"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/governed_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
